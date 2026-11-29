@@ -17,7 +17,7 @@ Description: Provides high-performance utilities and helper workflows for
     lifelines data. Optimized for large-scale demographic and epidemiological 
     datasets using modern fastverse and tidyverse backends.
 License: MIT + file LICENSE
-URL: https://github.com/ikashnitsky/loomer
+URL: https://github.com/ikashnitsky/loomer, https://ikashnitsky.github.io/loomer/
 BugReports: https://github.com/ikashnitsky/loomer/issues
 Depends: 
     R (>= 4.2.0)
@@ -39,10 +39,12 @@ Suggests:
     DBI,
     DSTmetadata,
     knitr,
+    pkgdown,
     rmarkdown,
     roxygen2,
     spelling,
     testthat (>= 3.2.0)
+VignetteBuilder: knitr
 Encoding: UTF-8
 LazyData: true
 LazyDataCompression: xz

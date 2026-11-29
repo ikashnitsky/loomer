@@ -1,0 +1,61 @@
+url: https://ikashnitsky.github.io/loomer/
+template:
+  bootstrap: 5
+
+home:
+  title: loomer
+  description: >
+    High-performance auxiliary functions and workflows for analyzing
+    longitudinal individual-level register lifelines data in R.
+
+navbar:
+  structure:
+    left:  [intro, reference, articles, news]
+    right: [search, github]
+
+reference:
+  - title: "Cohort Construction"
+    desc: >
+      Slice and filter longitudinal register lifelines into demographic study
+      cohorts with age, calendar time, and observation duration constraints.
+    contents:
+      - construct_cohort
+
+  - title: "Population Point-in-Time Queries"
+    desc: >
+      Fast subsetting and population counting on specific reference dates or
+      across multi-year census series.
+    contents:
+      - in_population_on_date
+      - total_pop_on_date
+
+  - title: "Date & ISO 8601 Transformations"
+    desc: >
+      Convert between native R Date/POSIXct objects and ISO 8601 ("YYYY-MM-DD")
+      character strings used in administrative databases.
+    contents:
+      - from_yyyymmdd_iso_txt
+      - to_yyyymmdd_iso_txt
+
+  - title: "Categorical Encoding & Codebook Decoding"
+    desc: >
+      Encode character or factor columns to compact integer codes and decode
+      register cause codes using DSTmetadata or the internal codebook.
+    contents:
+      - encode_chars_to_int
+      - decode_int_to_chars
+
+  - title: "Synthetic Data & Simulation"
+    desc: >
+      Packaged benchmark data, administrative event cause codebook, and a
+      vectorised demographic microsimulation engine for LIFELINES data.
+    contents:
+      - simulate_lifelines
+      - synthetic_lifelines
+      - codebook
+
+articles:
+  - title: "Get Started"
+    navbar: ~
+    contents:
+      - loomer

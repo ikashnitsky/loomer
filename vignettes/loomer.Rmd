@@ -1,0 +1,240 @@
+---
+title: "Get Started with loomer"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Get Started with loomer}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>",
+  fig.width = 7,
+  fig.height = 4.5
+)
+```
+
+## Overview
+
+**loomer** provides high-performance, reproducible workflows for constructing, slicing, and analyzing longitudinal population register data (**Lifelines**) in R. Designed for multi-million-row administrative registers, **loomer** pairs ergonomic tidyverse-style interfaces with C-backed `fastverse` engines (`{collapse}`, `{kit}`, `{stringfish}`, and `{fastymd}`).
+
+Key capabilities include:
+
+1. **Exploring & Simulating Lifelines Data**: Inspecting packaged benchmark datasets (`synthetic_lifelines` and `codebook`) or generating custom longitudinal populations with `simulate_lifelines()`.
+2. **Fast ISO Date Conversions**: Parsing `"YYYY-MM-DD"` character dates into native `Date` vectors with `from_yyyymmdd_iso_txt()` and formatting dates back to ISO 8601 strings with `to_yyyymmdd_iso_txt()`.
+3. **Categorical Encoding & Codebook Decoding**: Compressing categorical event causes into integer codes with `encode_chars_to_int()` and decoding integer codes back to human-readable factor labels via `decode_int_to_chars()`.
+4. **Point-in-Time Population Queries**: Slicing active residents on any census date with `in_population_on_date()` and computing population time series with `total_pop_on_date()`.
+5. **Cohort Construction**: Extracting open or closed demographic study cohorts across age intervals, calendar windows, and pre-/post-entry observation requirements with `construct_cohort()`.
+
+```{r setup, message = FALSE}
+library(loomer)
+library(dplyr)
+library(ggplot2)
+```
+
+---
+
+## 1. The Lifelines Data Schema
+
+A **Lifelines** table tracks individuals across contiguous residence spells. Each row represents one observation segment for an individual (`PERSON_ID`), bounded by an entry event (`EVENT_START_DATE`, `EVENT_START_CAUSE`) and an exit or right-censoring event (`EVENT_FINAL_DATE`, `EVENT_FINAL_CAUSE`).
+
+**loomer** ships with `synthetic_lifelines`, a 10,000-row benchmark dataset modeling Danish register histories from 1986 through 2025, along with `codebook`, which documents the standard event cause codes.
+
+```{r inspect-data}
+data(synthetic_lifelines, package = "loomer")
+data(codebook, package = "loomer")
+
+head(synthetic_lifelines)
+```
+
+Let's inspect the administrative entry and exit cause codes in `codebook`:
+
+```{r inspect-codebook}
+codebook
+```
+
+Individuals who emigrate and later return to the country appear with multiple segments (`N_SEGMENTS > 1`):
+
+```{r n-segments}
+table(synthetic_lifelines$N_SEGMENTS)
+```
+
+---
+
+## 2. Fast Date Conversions (`YYYY-MM-DD` <-> `Date`)
+
+In database environments such as Oracle `STATPROD`, dates are commonly stored as ISO 8601 character strings (`"YYYY-MM-DD"`). `from_yyyymmdd_iso_txt()` automatically detects character columns formatted as `"YYYY-MM-DD"` and converts them to native R `Date` objects using `{fastymd}`:
+
+```{r from-iso}
+lifelines_dated <- from_yyyymmdd_iso_txt(synthetic_lifelines)
+glimpse(lifelines_dated)
+```
+
+Conversely, before writing a table back to a database or Parquet archive requiring ISO string dates, `to_yyyymmdd_iso_txt()` converts all `Date` and `POSIXct` columns back to `"YYYY-MM-DD"` character vectors:
+
+```{r to-iso}
+lifelines_dated |>
+  slice_head(n = 3) |>
+  to_yyyymmdd_iso_txt()
+```
+
+---
+
+## 3. Categorical Encoding and Codebook Decoding
+
+When transferring large register extracts or storing compact tables, string or factor columns can be mapped to sequential integer codes using `encode_chars_to_int()`. By default, it targets categorical columns matching `"START|FINAL"` (excluding `"DATE|DAY"` columns) and returns both the encoded data frame and its lookup codebook:
+
+```{r encode-example}
+encoded_res <- synthetic_lifelines |>
+  slice_head(n = 6) |>
+  encode_chars_to_int()
+
+encoded_res$encoded
+
+encoded_res$codebook
+```
+
+When reading integer-encoded register data, `decode_int_to_chars()` maps integer codes back into labelled `factor` columns using `DSTmetadata` (when available) or the packaged `codebook` fallback:
+
+```{r decode-example}
+raw_coded <- tibble::tibble(
+  PERSON_ID = c("SYN_0000001", "SYN_0000002", "SYN_0000003"),
+  EVENT_START_CAUSE = c(7L, 2L, 4L),
+  EVENT_FINAL_CAUSE = c(5L, 2L, 1L)
+)
+
+decode_int_to_chars(raw_coded)
+```
+
+---
+
+## 4. Point-in-Time Population Cross-Sections
+
+A common demographic task is taking a census snapshot on a specific reference date—filtering to all lifeline spells where `EVENT_START_DATE <= date` and `EVENT_FINAL_DATE >= date`.
+
+Note that both `in_population_on_date()` and `total_pop_on_date()` work seamlessly whether the date columns are native `Date` objects or ISO `"YYYY-MM-DD"` character strings.
+
+### Filtering Active Residents on a Reference Date
+
+```{r in-pop-date}
+pop_2020 <- in_population_on_date(synthetic_lifelines, "2020-01-01")
+nrow(pop_2020)
+head(pop_2020, 4)
+```
+
+### Computing Population Counts Across Multiple Dates
+
+To track population size over a series of dates without materializing intermediate data frame subsets, use `total_pop_on_date()`:
+
+```{r total-pop-series}
+census_dates <- as.Date(sprintf("%d-01-01", 1990:2025))
+pop_series <- total_pop_on_date(synthetic_lifelines, census_dates)
+head(pop_series)
+```
+
+```{r plot-pop-series}
+ggplot(pop_series, aes(x = date, y = pop)) +
+  geom_line(linewidth = 0.9, color = "#2b5c8f") +
+  geom_point(size = 1.5, color = "#2b5c8f") +
+  labs(
+    title = "Active Population Count on January 1 (1990-2025)",
+    x = "Census Date",
+    y = "Active Individuals"
+  ) +
+  theme_light()
+```
+
+---
+
+## 5. Constructing Study Cohorts
+
+`construct_cohort()` slices longitudinal lifelines into an analytical cohort defined by:
+
+* `age`: target age interval `c(min_age, max_age)` (in years);
+* `date`: calendar study window `c(start_date, end_date)` (`Date` vector of length 2);
+* `open`: whether individuals can enter the cohort at any point during the study window (`open = TRUE`, open cohort) or must already be present and eligible on `date[1]` (`open = FALSE`, closed cohort);
+* `pre_entry_y`: minimum continuous observation years in the country prior to study entrance;
+* `post_entry_y`: minimum continuous observation years required after study entrance;
+* `multi_lines`: whether individuals with multiple spells can re-enter the cohort (`FALSE` keeps only the earliest valid spell per person).
+
+### Closed Cohort Example
+
+Here we construct a closed cohort of individuals aged 20 to 60 on January 1, 2010, followed through December 31, 2020, requiring at least 1 year of post-entry follow-up:
+
+```{r closed-cohort}
+closed_cohort <- construct_cohort(
+  lifelines_dataset = synthetic_lifelines,
+  age               = c(20, 60),
+  date              = as.Date(c("2010-01-01", "2020-12-31")),
+  open              = FALSE,
+  pre_entry_y       = 0,
+  post_entry_y      = 1.0,
+  multi_lines       = FALSE,
+  plot              = FALSE,
+  verbose           = TRUE
+)
+
+glimpse(closed_cohort)
+```
+
+Notice the derived timing and event columns added by `construct_cohort()`:
+
+* `STUDY_ENTRANCE` and `STUDY_EXIT`: exact dates the individual enters and exits the study risk set;
+* `EVENT_START` and `EVENT_END`: the administrative cause if study entrance/exit coincides with the underlying lifeline boundary, or `"Lifelines"` when censored by age or calendar study bounds;
+* `PRE_ENTRY_Y` and `POST_ENTRY_Y`: exact duration (in years) of pre-entry residency and in-study follow-up.
+
+### Open Cohort with Lexis Diagram
+
+Setting `open = TRUE` allows individuals who age into the bracket or immigrate during the study window to enter the cohort. Setting `plot = TRUE` produces a Lexis segment plot of the cohort lifelines:
+
+```{r open-cohort-plot}
+open_cohort <- construct_cohort(
+  lifelines_dataset = synthetic_lifelines,
+  age               = c(25, 45),
+  date              = as.Date(c("2015-01-01", "2025-12-31")),
+  open              = TRUE,
+  pre_entry_y       = 1.0,
+  post_entry_y      = 2.0,
+  multi_lines       = FALSE,
+  plot              = TRUE,
+  verbose           = FALSE
+)
+```
+
+---
+
+## 6. Simulating Custom Lifelines Populations
+
+When developing pipelines, testing edge cases, or benchmarking performance at scale without access to sensitive microdata, `simulate_lifelines()` generates realistic register populations via a vectorised annual demographic microsimulation.
+
+You can control period life expectancy at birth (`e0`), total fertility rate (`tfr`), and crude net migration rate per 1,000 (`net_migration`) either as constants or as time-varying trajectories:
+
+```{r simulate-lifelines}
+sim_pop <- simulate_lifelines(
+  n             = 3000,
+  start_date    = "1990-01-01",
+  end_date      = "2025-12-31",
+  e0            = c(75, 82),
+  tfr           = c(1.65, 1.85, 1.55),
+  net_migration = c(1, 4, 2),
+  date_format   = "Date",
+  seed          = 42
+)
+
+head(sim_pop)
+```
+
+The realized annual demographic trajectories are stored in the `"parameters"` attribute of the returned tibble:
+
+```{r sim-parameters}
+head(attr(sim_pop, "parameters"))
+```
+
+Because `simulate_lifelines()` outputs the exact `LIFELINES` schema, you can pipe simulated populations directly into `total_pop_on_date()` or `construct_cohort()`:
+
+```{r sim-pop-query}
+sim_dates <- as.Date(sprintf("%d-01-01", seq(1990, 2025, by = 5)))
+total_pop_on_date(sim_pop, sim_dates)
+```
