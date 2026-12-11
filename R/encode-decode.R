@@ -83,11 +83,12 @@ encode_chars_to_int <- function(df, cols = NULL) {
   # 2. Extract ordered levels per variable -------------------------------------
   levels_map <- lapply(df[target_names], function(x) {
     if (is.factor(x)) {
-      # Retain original factor levels hierarchy
-      levels(x)
+      # Retain original factor levels hierarchy, excluding any NA level
+      levs <- levels(x)
+      levs[!is.na(levs)]
     } else {
-      # Use fast unique extraction, then sort alphabetically
-      sort(kit::funique(x), na.last = TRUE)
+      # Use fast unique extraction, drop NAs, then sort alphabetically
+      sort(kit::funique(x), na.last = NA)
     }
   })
 
